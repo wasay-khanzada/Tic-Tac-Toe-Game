@@ -1,91 +1,163 @@
-let boxes = document.querySelectorAll(".box");
-let resetBtn = document.querySelector("#reset-btn");
-let newGameBtn = document.querySelector("#new-btn");
-let msgContainer = document.querySelector(".msg-container");
-let msg = document.querySelector("#msg");
+/* ---------------------------------------------------------------
+   Tic Tac Toe
+   Two-player turn-based game with automatic win/draw detection,
+   a persisted scoreboard, and an animated win line drawn between
+   the winning cells' real on-screen positions.
+--------------------------------------------------------------- */
 
-let turnO = true; //playerX, playerO
-let count = 0; //To Track Draw
-
-const winPatterns = [
+const WIN_COMBOS = [
   [0, 1, 2],
-  [0, 3, 6],
-  [0, 4, 8],
-  [1, 4, 7],
-  [2, 5, 8],
-  [2, 4, 6],
   [3, 4, 5],
-  [6, 7, 8],
+  [6, 7, 8], // rows
+  [0, 3, 6],
+  [1, 4, 7],
+  [2, 5, 8], // columns
+  [0, 4, 8],
+  [2, 4, 6], // diagonals
 ];
 
-const resetGame = () => {
-  turnO = true;
-  count = 0;
-  enableBoxes();
-  msgContainer.classList.add("hide");
-};
+const SCORES_KEY = "tttScores";
 
-boxes.forEach((box) => {
-  box.addEventListener("click", () => {
-    if (turnO) {
-      //playerO
-      box.innerText = "O";
-      turnO = false;
-    } else {
-      //playerX
-      box.innerText = "X";
-      turnO = true;
-    }
-    box.disabled = true;
-    count++;
+const boardEl = document.getElementById("board");
+const boardWrapEl = document.querySelector(".board-wrap");
+const cells = Array.from(document.querySelectorAll(".cell"));
+const statusEl = document.getElementById("status");
+const winLineEl = document.getElementById("win-line");
+const restartBtn = document.getElementById("restart-btn");
 
-    let isWinner = checkWinner();
+const scoreXEl = document.getElementById("score-x");
+const scoreOEl = document.getElementById("score-o");
+const scoreDrawEl = document.getElementById("score-draw");
 
-    if (count === 9 && !isWinner) {
-      gameDraw();
-    }
+let board = Array(9).fill(null);
+let currentPlayer = "X";
+let gameActive = true;
+let scores = { X: 0, O: 0, draw: 0 };
+
+function loadScores() {
+  try {
+    const saved = JSON.parse(localStorage.getItem(SCORES_KEY));
+    if (saved && typeof saved.X === "number") return saved;
+  } catch (e) {
+    /* fall through to defaults */
+  }
+  return { X: 0, O: 0, draw: 0 };
+}
+
+function saveScores() {
+  localStorage.setItem(SCORES_KEY, JSON.stringify(scores));
+}
+
+function renderScores() {
+  scoreXEl.textContent = scores.X;
+  scoreOEl.textContent = scores.O;
+  scoreDrawEl.textContent = scores.draw;
+}
+
+function updateStatus() {
+  const colorClass = currentPlayer === "X" ? "x-color" : "o-color";
+  statusEl.innerHTML = `Player <span class="${colorClass}">${currentPlayer}</span>'s turn`;
+}
+
+function getWinningCombo() {
+  return (
+    WIN_COMBOS.find(
+      ([a, b, c]) => board[a] && board[a] === board[b] && board[a] === board[c],
+    ) || null
+  );
+}
+
+function drawWinLine(combo) {
+  const wrapRect = boardWrapEl.getBoundingClientRect();
+  const startRect = cells[combo[0]].getBoundingClientRect();
+  const endRect = cells[combo[2]].getBoundingClientRect();
+
+  const startX = startRect.left + startRect.width / 2 - wrapRect.left;
+  const startY = startRect.top + startRect.height / 2 - wrapRect.top;
+  const endX = endRect.left + endRect.width / 2 - wrapRect.left;
+  const endY = endRect.top + endRect.height / 2 - wrapRect.top;
+
+  const dx = endX - startX;
+  const dy = endY - startY;
+  const angleRad = Math.atan2(dy, dx);
+  const angleDeg = angleRad * (180 / Math.PI);
+  const length = Math.hypot(dx, dy) + 34; // small overhang past the outer cells
+  const extend = 17;
+
+  winLineEl.style.width = `${length}px`;
+  winLineEl.style.left = `${startX - extend * Math.cos(angleRad)}px`;
+  winLineEl.style.top = `${startY - extend * Math.sin(angleRad) - 3}px`;
+  winLineEl.style.transform = `rotate(${angleDeg}deg)`;
+  winLineEl.classList.add("show");
+}
+
+function handleCellClick(event) {
+  const index = Number(event.currentTarget.dataset.index);
+  if (!gameActive || board[index]) return;
+
+  board[index] = currentPlayer;
+  const cell = cells[index];
+  cell.textContent = currentPlayer;
+  cell.classList.add(currentPlayer.toLowerCase());
+  cell.disabled = true;
+
+  const winningCombo = getWinningCombo();
+
+  if (winningCombo) {
+    gameActive = false;
+    winningCombo.forEach((i) => cells[i].classList.add("win"));
+    drawWinLine(winningCombo);
+    cells.forEach((c) => (c.disabled = true));
+
+    scores[currentPlayer] += 1;
+    renderScores();
+    saveScores();
+
+    const colorClass = currentPlayer === "X" ? "x-color" : "o-color";
+    statusEl.innerHTML = `Player <span class="${colorClass}">${currentPlayer}</span> wins!`;
+    return;
+  }
+
+  if (board.every(Boolean)) {
+    gameActive = false;
+    scores.draw += 1;
+    renderScores();
+    saveScores();
+    statusEl.textContent = "It's a draw!";
+    return;
+  }
+
+  currentPlayer = currentPlayer === "X" ? "O" : "X";
+  updateStatus();
+}
+
+function resetRound() {
+  board = Array(9).fill(null);
+  currentPlayer = "X";
+  gameActive = true;
+
+  cells.forEach((cell) => {
+    cell.textContent = "";
+    cell.className = "cell";
+    cell.disabled = false;
   });
+
+  winLineEl.classList.remove("show");
+  winLineEl.style.width = "0";
+
+  updateStatus();
+}
+
+cells.forEach((cell) => cell.addEventListener("click", handleCellClick));
+restartBtn.addEventListener("click", resetRound);
+window.addEventListener("resize", () => {
+  // keep the win line aligned with the board if it's currently shown
+  if (!gameActive) {
+    const combo = getWinningCombo();
+    if (combo) drawWinLine(combo);
+  }
 });
 
-const gameDraw = () => {
-  msg.innerText = `Game was a Draw.`;
-  msgContainer.classList.remove("hide");
-  disableBoxes();
-};
-
-const disableBoxes = () => {
-  for (let box of boxes) {
-    box.disabled = true;
-  }
-};
-
-const enableBoxes = () => {
-  for (let box of boxes) {
-    box.disabled = false;
-    box.innerText = "";
-  }
-};
-
-const showWinner = (winner) => {
-  msg.innerText = `Congratulations, Winner is ${winner}`;
-  msgContainer.classList.remove("hide");
-  disableBoxes();
-};
-
-const checkWinner = () => {
-  for (let pattern of winPatterns) {
-    let pos1Val = boxes[pattern[0]].innerText;
-    let pos2Val = boxes[pattern[1]].innerText;
-    let pos3Val = boxes[pattern[2]].innerText;
-
-    if (pos1Val != "" && pos2Val != "" && pos3Val != "") {
-      if (pos1Val === pos2Val && pos2Val === pos3Val) {
-        showWinner(pos1Val);
-        return true;
-      }
-    }
-  }
-};
-
-newGameBtn.addEventListener("click", resetGame);
-resetBtn.addEventListener("click", resetGame);
+scores = loadScores();
+renderScores();
+resetRound();
